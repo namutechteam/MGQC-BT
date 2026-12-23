@@ -22,3 +22,6 @@ mgqc/_gpu.py
 
 # staging folder for files to be deleted by hand
 _delete/
+
+# optional batched GPU simulator in the revision run; not used for any reported result
+revision/run/mgqc/_gpu.py

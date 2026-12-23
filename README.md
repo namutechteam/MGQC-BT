@@ -2,7 +2,14 @@
 
 Code and results for the manuscript *"Bond-type-conditioned coupling in
 graph-structured quantum circuits for molecular property prediction"*
-(H. Jo, J. Lee, M. Yeom).
+(H. Jo, G. Kim, J. Lee, M. Yeom).
+
+**Revision (December 2026).** The experiments added during review, and the
+corrected isomer and SchNet analyses, are in [`revision/`](revision/README.md).
+The top-level SchNet path (`H3` below) is the original submission's and is
+superseded there.
+Figure and table numbers elsewhere in this README follow the original
+submission.
 
 ---
 
@@ -17,8 +24,8 @@ mgqc/
   experiments/         the experiments, four modules grouped by question
 results/               per-seed output of every experiment
 data/                  preprocessed QM7-X molecule caches
-supp_data/             Supplementary Data 1 and 2 (CSV)
 hardware/              the IonQ Forte-1 run: circuits, weights, raw results, analysis
+revision/              experiments and corrected analyses added during review
 ```
 
 `core.py` holds the physics and the statistics. The experiment modules define
@@ -63,7 +70,7 @@ a product state and a Bell state. It takes about a minute and needs no GPU.
 `results/` holds the per-seed output of every experiment, one CSV per run, with
 the configuration, seed, arm and metric in each row. Every table entry in the
 manuscript is a paired statistic over those rows (see *Notes on reading the
-results* below); the two large tables are also provided as `supp_data/`.
+results* below).
 
 The five-qubit observability demonstration behind Fig. 1b runs in seconds and
 prints the reachability numbers quoted in the text:
@@ -216,9 +223,9 @@ project. They are kept so that the files match the scripts that wrote them.
 
 | Label | Experiment (`python -m mgqc run ...`) | Manuscript item |
 |---|---|---|
-| `E1` | `accuracy` | Table 1, Table 2, Figs 2–4, Supp. Tables 6, 7, 12, Supp. Data 1 |
+| `E1` | `accuracy` | Table 1, Table 2, Figs 2–4, Supp. Tables 6, 7, 12 |
 | `E2` | `classical` | Methods, Supp. Table 5, Fig. 8 |
-| `H3` | `schnet` | Supp. Table 5, Fig. 8 |
+| `H3` | `schnet` | original submission; superseded by `revision/` |
 | `H4` | `isomer` | Figs 5, 6, Supp. Table 3 |
 | `N1` | `targets` | Fig. 7, Supp. Tables 4, 10 |
 | `N2` | `bondcut` | Supp. Table 8 |
@@ -228,7 +235,7 @@ project. They are kept so that the files match the scripts that wrote them.
 | `G0` | `optimizer` | Discussion, training |
 | `G1` | `entangler` | Results, Supp. Table 17 |
 | `R5` | `angles` | Supp. Table 13 |
-| `R7` | `angle-scan` | Discussion, Supp. Table 14, Supp. Data 2 |
+| `R7` | `angle-scan` | Discussion, Supp. Table 14 |
 | `R10` | `grouping`, `grouping-verdict` | Results, Supp. Table 15 |
 | `R11` | `chemistry` | Results, Supp. Table 16 |
 

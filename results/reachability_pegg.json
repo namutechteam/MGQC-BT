@@ -1,0 +1,20 @@
+{
+  "paper": "Pegg, Okadome Valencia & Wu, arXiv:2607.13737, Sec. II-B1 (Iso-QGNN)",
+  "test": "max |d<Z_q>| over theta_bond scaled across 10^-4.5 .. 10^4.5, everything else frozen",
+  "scales": [
+    3.1622776601683795e-05,
+    31622.776601683792
+  ],
+  "arrangements": {
+    "bond layer only, no RX/RY (phi absent)": 5.551115123125783e-16,
+    "bond layer, RX/RY at the paper's init N(0, 0.01)": 0.012966374682674087,
+    "bond layer, RX/RY at a trained-scale draw U(-pi, pi)": 0.733996967094088,
+    "bond layer, no RX/RY, CNOT chain before measurement": 6.661338147750939e-16
+  },
+  "response_vs_rotation_amplitude(rad)": {
+    "0.01": 0.011583601396924992,
+    "0.1": 0.11570042454334584,
+    "0.5": 0.5622122044161223,
+    "1.0": 1.0261463750355744
+  }
+}

@@ -21,7 +21,7 @@ REGISTRY = {
         "baselines", "accuracy_main",
         "Main comparison across the seven configurations",
         "E1_sevenconfig_*.csv, E1_alpha_learned_*.csv",
-        "Table 1, Table 2, Figs 2-4, Supp. Tables 6, 7, 12, Supp. Data 1"),
+        "Table 1, Table 2, Figs 2-4, Supp. Tables 6, 7, 12"),
     "classical": Experiment(
         "baselines", "classical_main",
         "Parameter-matched classical message-passing models",
@@ -81,7 +81,7 @@ REGISTRY = {
         "quantum_structure", "angle_scan_main",
         "Coupling angle scaled out of the perturbative regime",
         "R7_theta_scan_*.csv",
-        "Discussion, Supp. Table 14, Supp. Data 2"),
+        "Discussion, Supp. Table 14"),
     "chemistry": Experiment(
         "grouping", "chemistry_main",
         "Do the learned coefficients line up with electronegativity and bond enthalpy",
