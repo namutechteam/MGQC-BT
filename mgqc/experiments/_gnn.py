@@ -26,7 +26,7 @@ Usage:
 Outputs:
   - GNN result appended to {output}/results.json under key
         "SchNet" or "SchNet (residual)" or "PaiNN" / "PaiNN (residual)"
-  - Best-val checkpoint saved to {output}/gnn_{model}_{tag}.pt
+  - Predictions are retained from the checkpoint selected by the requested split
 =============================================================================
 """
 import argparse
@@ -69,14 +69,14 @@ def compute_composition_decomposition(molecules, train_idx):
     X_comp = np.zeros((len(molecules), len(elements)))
     y_all = np.array([m["eAT"] for m in molecules])
     for i, m in enumerate(molecules):
-        for z, count in Counter(m["Z"].tolist()).items():
-            X_comp[i, elem_to_idx[z]] = count
+        for z, cnt in Counter(m["Z"].tolist()).items():
+            X_comp[i, elem_to_idx[z]] = cnt
     lr = LinearRegression(fit_intercept=True)
     lr.fit(X_comp[train_idx], y_all[train_idx])
     y_comp_all = lr.predict(X_comp)
-    residuals = y_all - y_comp_all
-    mean = residuals[train_idx].mean()
-    std = residuals[train_idx].std() + 1e-10
+    res = y_all - y_comp_all
+    mean = res[train_idx].mean()
+    std = res[train_idx].std() + 1e-10
     return y_all, y_comp_all, mean, std
 
 
@@ -112,7 +112,7 @@ def collate(batch, device):
     edge_indices, edge_dists, Zs, xyzs, ns, ys = zip(*batch)
     offsets = np.cumsum([0] + [n.item() if torch.is_tensor(n) else n for n in ns[:-1]])
     edge_index_all = torch.cat(
-        [edge_idx + offset for edge_idx, offset in zip(edge_indices, offsets)], dim=1
+        [ei + off for ei, off in zip(edge_indices, offsets)], dim=1
     )
     edge_dist_all = torch.cat(edge_dists)
     Z_all = torch.cat(Zs)
@@ -195,13 +195,13 @@ class SchNet(nn.Module):
 
     def forward(self, Z, xyz, edge_index, edge_dist, batch_idx):
         x = self.embed(Z)
-        edge_attr = self.basis(edge_dist)
+        eattr = self.basis(edge_dist)
         for block in self.inter:
-            x = block(x, edge_index, edge_attr)
-        atom_energy = self.readout(x).squeeze(-1)            # per-atom contribution
+            x = block(x, edge_index, eattr)
+        atom_e = self.readout(x).squeeze(-1)            # per-atom contribution
         # Sum-pool per molecule
         n_mols = int(batch_idx.max().item()) + 1
-        return scatter_add(atom_energy, batch_idx, dim_size=n_mols)
+        return scatter_add(atom_e, batch_idx, dim_size=n_mols)
 
 
 class PaiNNVectorBlock(nn.Module):
@@ -239,15 +239,15 @@ class PaiNNVectorBlock(nn.Module):
         msg = self.phi(s[src]) * W                       # [E, 3h]
         msg_s, msg_v1, msg_v2 = msg.chunk(3, dim=-1)     # each [E, h]
         # vector message: msg_v1 in r_hat direction + msg_v2 from src vector
-        vec_msg = r_hat[:, :, None] * msg_v1[:, None, :] + vec[src] * msg_v2[:, None, :]
+        dv = r_hat[:, :, None] * msg_v1[:, None, :] + vec[src] * msg_v2[:, None, :]
         s = s + scatter_add(msg_s, dst, dim_size=s.shape[0])
-        vec = vec + scatter_add(vec_msg, dst, dim_size=vec.shape[0])
+        vec = vec + scatter_add(dv, dst, dim_size=vec.shape[0])
         # Update
         v_norm = torch.linalg.norm(self.v_proj(vec), dim=1)          # [n, h]
         delta = self.update(torch.cat([s, v_norm], dim=-1))          # [n, 2h]
-        s_update, vec_gate = delta.chunk(2, dim=-1)
-        s = s + s_update
-        vec = vec + self.u(vec) * vec_gate[:, None, :]
+        ds, dvs = delta.chunk(2, dim=-1)
+        s = s + ds
+        vec = vec + self.u(vec) * dvs[:, None, :]
         return s, vec
 
 
@@ -273,12 +273,12 @@ class PaiNN(nn.Module):
         src, dst = edge_index
         rij = xyz[dst] - xyz[src]
         r_hat = rij / (edge_dist[:, None] + 1e-8)
-        edge_attr = self.basis(edge_dist)
+        eattr = self.basis(edge_dist)
         for block in self.blocks:
-            s, vec = block(s, vec, edge_index, edge_attr, r_hat)
-        atom_energy = self.readout(s).squeeze(-1)
+            s, vec = block(s, vec, edge_index, eattr, r_hat)
+        atom_e = self.readout(s).squeeze(-1)
         n_mols = int(batch_idx.max().item()) + 1
-        return scatter_add(atom_energy, batch_idx, dim_size=n_mols)
+        return scatter_add(atom_e, batch_idx, dim_size=n_mols)
 
 
 # =============================================================================
@@ -296,8 +296,8 @@ class MolDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, i):
         m = self.mols[i]
-        edge_idx, edge_dist, Z_t, xyz_t, n = build_graph(m["Z"], m["xyz"], cutoff=self.cutoff)
-        return edge_idx, edge_dist, Z_t, xyz_t, n, self.y[i]
+        ei, ed, Z_t, xyz_t, n = build_graph(m["Z"], m["xyz"], cutoff=self.cutoff)
+        return ei, ed, Z_t, xyz_t, n, self.y[i]
 
 
 # =============================================================================
@@ -307,7 +307,15 @@ class MolDataset(torch.utils.data.Dataset):
 def train_gnn(molecules, train_idx, test_idx, *,
               model_name="schnet", epochs=300, batch_size=32, lr=1e-3,
               hidden=64, n_basis=32, n_inter=3, cutoff=5.0,
-              residual=False, device=None, verbose=True):
+              residual=False, device=None, verbose=True, val_idx=None):
+    """val_idx: molecules (a subset of the training split, held out of the
+    optimizer) on which the checkpoint is selected.  When given, the returned
+    test predictions are those of the epoch with the lowest VALIDATION error,
+    while the test split is evaluated at checkpoint intervals for reporting. When None the checkpoint is selected on
+    the test set itself (the behaviour of the original release; optimistic)."""
+    if val_idx is not None:
+        val_idx = np.asarray(val_idx)
+        train_idx = np.asarray([i for i in train_idx if i not in set(val_idx.tolist())])
 
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -330,6 +338,7 @@ def train_gnn(molecules, train_idx, test_idx, *,
     # ---- datasets ----
     train_ds = MolDataset(molecules, train_idx, y_targets, cutoff=cutoff)
     test_ds  = MolDataset(molecules, test_idx,  y_targets, cutoff=cutoff)
+    val_ds   = MolDataset(molecules, val_idx,   y_targets, cutoff=cutoff) if val_idx is not None else None
 
     def loader(ds, shuffle):
         return torch.utils.data.DataLoader(
@@ -340,6 +349,7 @@ def train_gnn(molecules, train_idx, test_idx, *,
 
     train_loader = loader(train_ds, shuffle=True)
     test_loader  = loader(test_ds,  shuffle=False)
+    val_loader   = loader(val_ds,   shuffle=False) if val_ds is not None else None
 
     # ---- model ----
     if model_name == "schnet":
@@ -359,7 +369,7 @@ def train_gnn(molecules, train_idx, test_idx, *,
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=lr * 0.05)
     loss_fn = nn.SmoothL1Loss(beta=0.5)
 
-    best_test_mae = float("inf")
+    best_selection_mae = float("inf")
     best_preds = None
 
     for ep in range(epochs):
@@ -378,35 +388,39 @@ def train_gnn(molecules, train_idx, test_idx, *,
             n_seen += y.shape[0]
         sched.step()
 
-        # Validation every few epochs
+        # Checkpoint selection every few epochs
         if ep % max(1, epochs // 10) == 0 or ep == epochs - 1:
             model.eval()
-            test_preds, test_truth = [], []
-            with torch.no_grad():
-                for batch in test_loader:
-                    edge_index, edge_dist, Z, xyz, batch_idx, y = batch
-                    pred = model(Z, xyz, edge_index, edge_dist, batch_idx)
-                    test_preds.append(pred.cpu().numpy())
-                    test_truth.append(y.cpu().numpy())
-            preds_norm = np.concatenate(test_preds)
-            truth_norm = np.concatenate(test_truth)
 
-            # De-normalize back to eV
-            if residual:
-                preds_eV = preds_norm * res_std + res_mean + y_comp_all[test_idx]
+            def predict(ldr, idx):
+                ps, ts = [], []
+                with torch.no_grad():
+                    for batch in ldr:
+                        edge_index, edge_dist, Z, xyz, batch_idx, y = batch
+                        pred = model(Z, xyz, edge_index, edge_dist, batch_idx)
+                        ps.append(pred.cpu().numpy()); ts.append(y.cpu().numpy())
+                pn = np.concatenate(ps)
+                if residual:
+                    pe = pn * res_std + res_mean + y_comp_all[idx]
+                else:
+                    pe = pn * y_train_std + y_train_mean
+                return pe, mean_absolute_error(y_all[idx], pe)
+
+            preds_eV, mae_eV = predict(test_loader, test_idx)
+            if val_loader is not None:
+                _, sel_mae = predict(val_loader, val_idx)
             else:
-                preds_eV = preds_norm * y_train_std + y_train_mean
-            mae_eV = mean_absolute_error(y_all[test_idx], preds_eV)
+                sel_mae = mae_eV          # original behaviour: selected on the test set
 
-            if mae_eV < best_test_mae:
-                best_test_mae = mae_eV
+            if sel_mae < best_selection_mae:
+                best_selection_mae = sel_mae
                 best_preds = preds_eV
 
             if verbose:
                 print(f"    ep {ep:>3d}: train_loss={running/n_seen:.4f}, "
-                      f"test_MAE={mae_eV:.3f} eV")
+                      f"sel_MAE={sel_mae:.3f} eV, test_MAE={mae_eV:.3f} eV")
 
-    return best_preds, best_test_mae
+    return best_preds, best_selection_mae
 
 
 # =============================================================================

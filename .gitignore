@@ -6,9 +6,14 @@ logs/
 node_modules/
 .ipynb_checkpoints/
 
-# rendered figures and manuscript build scripts are kept outside the release
+# rendered figures and manuscript files stay outside the release, except the
+# analysis scripts that supplementary/README.md refers to
 figures/
-manuscript/
+/manuscript/*
+!/manuscript/isomer_collapsed.py
+!/manuscript/make_reachability_pegg.py
+!/manuscript/check_comp_r2.py
+!/manuscript/supplementary_tables.py
 
 # earlier-stage artefacts in the data caches; only the .pkl is read
 data/bench_*/fig_*.csv
@@ -22,3 +27,6 @@ mgqc/_gpu.py
 
 # staging folder for files to be deleted by hand
 _delete/
+
+# local leftovers of the former revision/ folder
+/revision/

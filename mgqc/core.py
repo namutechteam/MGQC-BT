@@ -138,6 +138,7 @@ class Arch:
     #          null control for this whole mechanism.
     group_mode: str = "chem"       # chem | elem | arb | lenq | bijection
     group_seed_offset: int = 70_000
+    shuffle_mode: str = "all"     # all | within_elem | within_order
     lenq_bins: int = 0             # 0 = match the chemical vocabulary size
     max_types: int = 0             # cap the vocabulary at the K most frequent
                                    # bond types (0 = no cap).  Holding K fixed
@@ -550,6 +551,21 @@ class Dataset:
             probs = np.append(probs, 0.0)             # never shuffle INTO the bucket
         probs /= probs.sum()
 
+        # strata for the stratified shuffle, keyed by the axis kept.
+        # Under `chem` the type id equals its position in type_keys.
+        strata = {}
+        if arch.shuffle_mode != "all" and arch.group_mode == "chem":
+            for ti, k in enumerate(self.type_keys):
+                if arch.shuffle_mode == "within_elem":
+                    sk = (k[0], k[1])
+                elif arch.shuffle_mode == "within_order":
+                    sk = k[2] if len(k) == 3 else None
+                else:
+                    raise ValueError(f"unknown shuffle_mode {arch.shuffle_mode!r}")
+                strata.setdefault(sk, []).append(ti)
+        elif arch.shuffle_mode != "all":
+            raise ValueError("shuffle_mode other than 'all' needs group_mode='chem'")
+
         self.bonds = []
         lenq = arch.group_mode == "lenq"
         for m in mols:
@@ -564,7 +580,14 @@ class Dataset:
                 if t is None:
                     raise KeyError(key)
                 # G2 control arm: same parameter budget, chemistry destroyed.
-                t_sh = int(rng.choice(self.n_types, p=probs))
+                if strata and key in self.type_index:
+                    sk = ((key[0], key[1]) if arch.shuffle_mode == "within_elem"
+                          else (key[2] if len(key) == 3 else None))
+                    cand = strata[sk]
+                    pc = probs[cand] / probs[cand].sum()
+                    t_sh = int(rng.choice(cand, p=pc))
+                else:
+                    t_sh = int(rng.choice(self.n_types, p=probs))
                 typed_bonds.append((i, j, J, t, t_sh))
             self.bonds.append(typed_bonds)
 

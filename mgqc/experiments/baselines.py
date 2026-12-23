@@ -737,14 +737,20 @@ def schnet_job(config, seed, model_name, epochs, hidden, n_inter, split, device)
 
     mols = C.load_config(config)
     tr, te = C.make_split(mols, split, seed)
+    # Checkpoint selection on a validation split carved from the TRAINING molecules
+    # (10 %, molecule level, seeded). The
+    # original release selected the checkpoint on the test set.
+    sub = [mols[i] for i in tr]
+    tr_in, va_in = C.make_split(sub, split, seed, test_size=0.10)
+    tr_fit, va = np.asarray(tr)[np.asarray(tr_in)], np.asarray(tr)[np.asarray(va_in)]
     np.random.seed(seed); torch.manual_seed(seed)
 
     t0 = time.time()
-    preds, _ = G.train_gnn(mols, tr, te, model_name=model_name, epochs=epochs,
+    preds, _ = G.train_gnn(mols, tr_fit, te, model_name=model_name, epochs=epochs,
                            batch_size=32, lr=1e-3, hidden=hidden, n_basis=32,
                            n_inter=n_inter, cutoff=5.0, residual=True,
-                           device=device, verbose=False)
-    elapsed = time.time() - t0
+                           device=device, verbose=False, val_idx=va)
+    el = time.time() - t0
 
     y = np.array([m["eAT"] for m in mols])
     arch = C.Arch(n_qubits=C.qubits_for(config), epochs=0, train_var=False)
@@ -754,10 +760,10 @@ def schnet_job(config, seed, model_name, epochs, hidden, n_inter, split, device)
                split=split, n_train=len(tr), n_test=len(te),
                n_params=count_params(model_name, hidden, 32, n_inter, 5.0),
                mae=float(mean_absolute_error(y[te], preds)),
-               r2=float(r2_score(y[te], preds)), time_s=round(elapsed, 1))
+               r2=float(r2_score(y[te], preds)), time_s=round(el, 1))
     row.update(C.isomer_metrics(ds, te, preds))
     print(f"    {config} s{seed} {row['arm']:16s} MAE {row['mae']:.3f}  "
-          f"iso {row['isomer_mae']:.3f}  np {row['n_params']}  ({elapsed:.0f}s)",
+          f"iso {row['isomer_mae']:.3f}  np {row['n_params']}  ({el:.0f}s)",
           flush=True)
     return [row]
 
@@ -775,6 +781,7 @@ def schnet_main(argv=None):
     p.add_argument("--device", default=None)
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--out", default=C.RESULTS)
+    p.add_argument("--tag", default="_val")
     a = p.parse_args(argv)
 
     configs = a.configs.split(",")
@@ -788,7 +795,7 @@ def schnet_main(argv=None):
           f"epochs {a.epochs}  seeds {len(seeds)}")
     print("=" * 78)
     rows = C.parallel_jobs(schnet_job, args, a.jobs, desc="H3")
-    C.write_csv(os.path.join(a.out, "H3_gnn_baseline.csv"), rows)
+    C.write_csv(os.path.join(a.out, f"H3_gnn_baseline{a.tag}.csv"), rows)
 
     import csv, glob
     from collections import defaultdict
@@ -957,39 +964,39 @@ def tuning_job(config, seed, split, models, device="cpu"):
 
     if "circuit" in models:
         best, best_hp = np.inf, None
-        for hparams in circuit_grid():
+        for hp in circuit_grid():
             try:
-                v, _ = eval_circuit(config, seed, split, hparams, tr_in, va, nq, device)
+                v, _ = eval_circuit(config, seed, split, hp, tr_in, va, nq, device)
             except Exception:
                 continue
             if v < best:
-                best, best_hp = v, hparams
+                best, best_hp = v, hp
         arch = C.Arch(n_qubits=nq, entangler="zz", alpha=0.1,
                       alpha_mode="bytype", readout_scaler=True,
                       canonical_order=True, types_from_train=True, **best_hp)
-        mae_tuned, n_par = run_circuit(config, seed, split, arch, device)
-        mae_default, _ = run_circuit(config, seed, split, base, device)
+        m_t, n_par = run_circuit(config, seed, split, arch, device)
+        m_d, _ = run_circuit(config, seed, split, base, device)
         rows.append(dict(config=config, seed=seed, model="circuit",
                          selected=str(best_hp), inner_mae=best,
-                         mae_tuned=mae_tuned, mae_default=mae_default,
+                         mae_tuned=m_t, mae_default=m_d,
                          n_params=n_par, time_s=round(time.time() - t0, 1)))
         print(f"    {config} s{seed} circuit  {best_hp}  "
-              f"tuned {mae_tuned:.3f} vs default {mae_default:.3f}  "
+              f"tuned {m_t:.3f} vs default {m_d:.3f}  "
               f"({time.time() - t0:.0f}s)", flush=True)
 
     if "c3" in models:
         budget = 116
         best, best_hp = np.inf, None
-        ds_val = C.Dataset(config, base, split, seed)
-        ds_val.train_idx, ds_val.test_idx = tr_in, va
-        for hparams in c3_grid():
+        dsv = C.Dataset(config, base, split, seed)
+        dsv.train_idx, dsv.test_idx = tr_in, va
+        for hp in c3_grid():
             try:
-                r = c3_message_passing(ds_val, config, seed, nq, budget=budget,
-                                          node_feat="eig", **hparams)
+                r = c3_message_passing(dsv, config, seed, nq, budget=budget,
+                                          node_feat="eig", **hp)
             except Exception:
                 continue
             if r["mae"] < best:
-                best, best_hp = r["mae"], hparams
+                best, best_hp = r["mae"], hp
         r = c3_message_passing(ds0, config, seed, nq, budget=budget,
                                   node_feat="eig", **best_hp)
         d = c3_message_passing(ds0, config, seed, nq, budget=budget,
@@ -1006,30 +1013,37 @@ def tuning_job(config, seed, split, models, device="cpu"):
         from . import _gnn as G
         y = np.array([m["eAT"] for m in ds0.mols])
         best, best_hp = np.inf, None
-        for hparams in [dict(hidden=h, n_inter=l, lr=lr, epochs=ep)
+        for hp in [dict(hidden=h, n_inter=l, lr=lr, epochs=ep)
                    for h in (32, 64, 128) for l in (2, 3, 4)
                    for lr in (1e-3, 5e-4) for ep in (300,)]:
             try:
                 pr, _ = G.train_gnn(ds0.mols, tr_in, va, model_name="schnet",
                                     batch_size=32, n_basis=32, cutoff=5.0,
-                                    residual=True, verbose=False, **hparams)
+                                    residual=True, verbose=False, device=device, **hp)
             except Exception:
                 continue
             v = float(mean_absolute_error(y[va], pr))
             if v < best:
-                best, best_hp = v, hparams
-        pr, _ = G.train_gnn(ds0.mols, ds0.train_idx, ds0.test_idx,
+                best, best_hp = v, hp
+        # Final fits select their checkpoint on a 10 % validation split carved
+        # from the training molecules (as in schnet.py), never on the test set.
+        trn = np.asarray(ds0.train_idx)
+        sub = [ds0.mols[i] for i in trn]
+        f_in, v_in = C.make_split(sub, split, seed, test_size=0.10)
+        tr_fit, va_fin = trn[np.asarray(f_in)], trn[np.asarray(v_in)]
+        pr, _ = G.train_gnn(ds0.mols, tr_fit, ds0.test_idx,
                             model_name="schnet", batch_size=32, n_basis=32,
-                            cutoff=5.0, residual=True, verbose=False, **best_hp)
-        pred_default, _ = G.train_gnn(ds0.mols, ds0.train_idx, ds0.test_idx,
-                                      model_name="schnet", batch_size=32, n_basis=32,
-                                      cutoff=5.0, residual=True, verbose=False,
-                                      hidden=64, n_inter=3, lr=1e-3, epochs=300)
+                            cutoff=5.0, residual=True, verbose=False, device=device,
+                            val_idx=va_fin, **best_hp)
+        pd_, _ = G.train_gnn(ds0.mols, tr_fit, ds0.test_idx,
+                             model_name="schnet", batch_size=32, n_basis=32,
+                             cutoff=5.0, residual=True, verbose=False, device=device,
+                             val_idx=va_fin, hidden=64, n_inter=3, lr=1e-3, epochs=300)
         te = ds0.test_idx
         rows.append(dict(config=config, seed=seed, model="schnet",
                          selected=str(best_hp), inner_mae=best,
                          mae_tuned=float(mean_absolute_error(y[te], pr)),
-                         mae_default=float(mean_absolute_error(y[te], pred_default)),
+                         mae_default=float(mean_absolute_error(y[te], pd_)),
                          n_params=0, time_s=round(time.time() - t0, 1)))
         print(f"    {config} s{seed} schnet   {best_hp}  "
               f"tuned {rows[-1]['mae_tuned']:.3f} vs "

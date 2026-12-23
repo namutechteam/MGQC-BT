@@ -17,31 +17,35 @@ from collections import namedtuple
 Experiment = namedtuple("Experiment", "module entry summary produces manuscript")
 
 REGISTRY = {
+    "supplementary": Experiment(
+        "grouping", "supplementary_main",
+        "KRR sensitivity, stratified grouping, learning curves and isomer predictions",
+        "REV_*.csv", "Table 2, Figs 4, 5, Supp. Tables 3, 18-22, 25"),
     "accuracy": Experiment(
         "baselines", "accuracy_main",
         "Main comparison across the seven configurations",
         "E1_sevenconfig_*.csv, E1_alpha_learned_*.csv",
-        "Table 1, Table 2, Figs 2-4, Supp. Tables 6, 7, 12, Supp. Data 1"),
+        "Table 1, Figs 2, 3, 6, Supp. Fig. 2, Supp. Tables 6, 7, 12"),
     "classical": Experiment(
         "baselines", "classical_main",
         "Parameter-matched classical message-passing models",
         "E2_classical_equivalent_*.csv",
-        "Methods, Supp. Table 5, Fig. 8"),
+        "Fig. 6, Supp. Table 5"),
     "schnet": Experiment(
         "baselines", "schnet_main",
         "SchNet reference at 61,697 parameters",
-        "H3_gnn_baseline.csv",
-        "Supp. Table 5, Fig. 8"),
+        "H3_gnn_baseline*.csv",
+        "Fig. 6, Supp. Table 5"),
     "isomer": Experiment(
         "generalization", "isomer_main",
         "Within-isomer-group discrimination and top-1 selection",
         "H4_stratified.csv",
-        "Figs 5, 6, Supp. Table 3"),
+        "Original submission; see manuscript/isomer_collapsed.py"),
     "targets": Experiment(
         "generalization", "targets_main",
         "HOMO-LUMO gap and dipole moment",
         "N1_alt_targets_*.csv",
-        "Fig. 7, Supp. Tables 4, 10"),
+        "Supp. Fig. 3, Supp. Table 10"),
     "entanglement": Experiment(
         "quantum_structure", "entanglement_main",
         "Concurrence and mutual information of the trained circuit",
@@ -54,7 +58,7 @@ REGISTRY = {
         "Supp. Table 8"),
     "bondcut-cv": Experiment(
         "grouping", "bondcut_cv_main",
-        "Threshold selected by cross-validation inside the training split",
+        "Threshold selected on a validation split inside the training split",
         "N2b_cut_cv.csv",
         "Methods, bond typing"),
     "tuning": Experiment(
@@ -66,7 +70,7 @@ REGISTRY = {
         "quantum_structure", "optimizer_main",
         "Adjoint + Adam against the simultaneous-perturbation loop",
         "G0_training_recovery.csv",
-        "Discussion, training"),
+        "Not reported in the current manuscript"),
     "entangler": Experiment(
         "quantum_structure", "entangler_main",
         "Alternative entangling generators: XY, XXZ, Trotterized transverse field",
@@ -81,7 +85,7 @@ REGISTRY = {
         "quantum_structure", "angle_scan_main",
         "Coupling angle scaled out of the perturbative regime",
         "R7_theta_scan_*.csv",
-        "Discussion, Supp. Table 14, Supp. Data 2"),
+        "Supp. Table 14"),
     "chemistry": Experiment(
         "grouping", "chemistry_main",
         "Do the learned coefficients line up with electronegativity and bond enthalpy",

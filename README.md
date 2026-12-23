@@ -2,7 +2,13 @@
 
 Code and results for the manuscript *"Bond-type-conditioned coupling in
 graph-structured quantum circuits for molecular property prediction"*
-(H. Jo, J. Lee, M. Yeom).
+(H. Jo, G. Kim, J. Lee, M. Yeom).
+
+Figure and table numbers in this README follow the current manuscript
+(Figs. 1–6, Tables 1–2, Supplementary Figs. 1–3, Supplementary Tables 1–25).
+Commands for the additional controls, the isomer analysis and the
+supplementary tables are in [`supplementary/`](supplementary/README.md).
+Earlier versions are available at the tags `v1-submission` and `v2-revision`.
 
 ---
 
@@ -17,8 +23,12 @@ mgqc/
   experiments/         the experiments, four modules grouped by question
 results/               per-seed output of every experiment
 data/                  preprocessed QM7-X molecule caches
-supp_data/             Supplementary Data 1 and 2 (CSV)
 hardware/              the IonQ Forte-1 run: circuits, weights, raw results, analysis
+manuscript/            scripts behind the isomer, reachability and supplementary tables
+supplementary/         commands and data for the additional controls and supplementary tables
+scripts/               rebuilds the data caches from the public QM7-X files
+summarize_followup.py  rebuilds the summaries behind Supp. Tables 18 and 24
+tuned_isomer_analysis.py  rebuilds Supp. Table 25
 ```
 
 `core.py` holds the physics and the statistics. The experiment modules define
@@ -63,7 +73,7 @@ a product state and a Bell state. It takes about a minute and needs no GPU.
 `results/` holds the per-seed output of every experiment, one CSV per run, with
 the configuration, seed, arm and metric in each row. Every table entry in the
 manuscript is a paired statistic over those rows (see *Notes on reading the
-results* below); the two large tables are also provided as `supp_data/`.
+results* below).
 
 The five-qubit observability demonstration behind Fig. 1b runs in seconds and
 prints the reachability numbers quoted in the text:
@@ -94,8 +104,8 @@ which manuscript items an experiment feeds.
   the circuit rather than the parameter budget.
 - `schnet` — a deep graph network (SchNet) trained on the circuit's own
   splits, as the reference for the parameter-efficiency claim.
-- `tuning` — hyper-parameter grids for the circuit and both classical
-  baselines on the same footing, so no comparison rests on an untuned model.
+- `tuning` — hyper-parameter grids for the circuit, the classical
+  message-passing model and SchNet on the same footing, so no comparison rests on an untuned model.
 
 **Where does the gain come from?** (`grouping.py`)
 
@@ -109,8 +119,11 @@ which manuscript items an experiment feeds.
   given; partial correlation removes the nuclear-charge prefactor.
 - `bondcut`, `bondcut-cv` — whether the result depends on the bond-order
   thresholds that define the types: a sensitivity scan with a randomized
-  control at each cut, and the threshold chosen by cross-validation inside the
-  training split.
+  control at each cut, and the threshold chosen on a validation split inside
+  the training split.
+- `supplementary` — the additional controls: KRR tuning, bond-type counts,
+  stratified randomization, learning curves and alternative groupings; the
+  commands are in [`supplementary/`](supplementary/README.md).
 
 **What is the quantum structure doing?** (`quantum_structure.py`)
 
@@ -128,7 +141,9 @@ which manuscript items an experiment feeds.
 **Beyond atomization energy on the full set** (`generalization.py`)
 
 - `isomer` — error within groups of isomers and top-1 selection of the
-  lowest-energy isomer, stratified by group size.
+  most stable isomer, stratified by group size. It keeps every conformer; the
+  reported values use one conformer per molecule and come from
+  `manuscript/isomer_collapsed.py`.
 - `targets` — HOMO–LUMO gap and dipole moment, targets that the composition
   model cannot explain.
 
@@ -176,17 +191,32 @@ target properties (atomization energy, HOMO–LUMO gap, dipole moment).
 
 These derive from **QM7-X**, which is public at
 <https://zenodo.org/record/4288677> and is not redistributed here beyond the
-subset needed to reproduce the reported runs. Duplicates listed in the
-accompanying file are removed and only equilibrium geometries are used.
+subset needed to reproduce the reported runs. The released caches use equilibrium geometries.
 Configuration definitions (atom-count ceiling, heavy-atom range, molecule
 counts) are in Supplementary Table 1.
 
-> **Note.** The caches are Python pickles produced by an earlier stage of this
-> project, and the script that built them from the raw QM7-X HDF5 is not part
-> of this release. Loading a pickle executes code, so treat them as you would
-> any downloaded artifact. Rebuilding them from the public QM7-X archive is
-> straightforward from the field list above and is on the list of things to
-> add.
+The cache builder is [scripts/build_qm7x_cache.py](scripts/build_qm7x_cache.py).
+Supply the decompressed [QM7-X files](https://zenodo.org/records/4288677).
+Name each decompressed shard with its HDF5 extension, such as `8000.hdf5`.
+The builder writes into a separate output directory.
+
+```bash
+python scripts/build_qm7x_cache.py --hdf5-dir /path/to/qm7x \
+  --no-duplicate-list --config all --out-dir rebuilt_data
+```
+
+To build a single configuration, use its name in place of `all`. A1 and A2
+use all eight shards. B1–B5 use `1000`, `3000`, `5000`, `7000` and `8000`,
+respectively. The B5 rebuild was verified against the released 204-structure
+cache, including order, features and the historical split. The reported experiment
+results correspond to the bundled cache populations.
+
+The cache contains the historical structure-level split for
+compatibility. The experiment runners construct their molecule-level splits
+at runtime. Use trusted pickle files only.
+
+To verify the final grouped KRR, finite-shot and tuned-isomer tables from the
+supplied predictions, see [supplementary/README.md](supplementary/README.md).
 
 ---
 
@@ -216,25 +246,25 @@ project. They are kept so that the files match the scripts that wrote them.
 
 | Label | Experiment (`python -m mgqc run ...`) | Manuscript item |
 |---|---|---|
-| `E1` | `accuracy` | Table 1, Table 2, Figs 2–4, Supp. Tables 6, 7, 12, Supp. Data 1 |
-| `E2` | `classical` | Methods, Supp. Table 5, Fig. 8 |
-| `H3` | `schnet` | Supp. Table 5, Fig. 8 |
-| `H4` | `isomer` | Figs 5, 6, Supp. Table 3 |
-| `N1` | `targets` | Fig. 7, Supp. Tables 4, 10 |
+| `E1` | `accuracy` | Table 1, Figs 2, 3, 6, Supp. Fig. 2, Supp. Tables 6, 7, 12 |
+| `E2` | `classical` | Fig. 6, Supp. Table 5 |
+| `H3` | `schnet` | Fig. 6, Supp. Table 5 (the `H3_gnn_baseline_val_*` files; the untagged file is the original submission's) |
+| `H4` | `isomer` | uncollapsed predictions from the original submission; Table 2, Figs 4, 5 and Supp. Table 3 use `H4_full_collapsed.csv` |
+| `N1` | `targets` | Supp. Fig. 3, Supp. Table 10 |
 | `N2` | `bondcut` | Supp. Table 8 |
 | `N2b` | `bondcut-cv` | Methods, bond typing |
 | `N3` | `tuning` | Supp. Table 11 |
 | `I1` | `entanglement` | Supp. Table 9 |
-| `G0` | `optimizer` | Discussion, training |
+| `G0` | `optimizer` | training-procedure check, not reported in the current manuscript |
 | `G1` | `entangler` | Results, Supp. Table 17 |
 | `R5` | `angles` | Supp. Table 13 |
-| `R7` | `angle-scan` | Discussion, Supp. Table 14, Supp. Data 2 |
+| `R7` | `angle-scan` | Supp. Table 14 |
 | `R10` | `grouping`, `grouping-verdict` | Results, Supp. Table 15 |
 | `R11` | `chemistry` | Results, Supp. Table 16 |
+| `REV` | `supplementary` | Table 2, Figs 4, 5, Supp. Tables 3, 18–22, 25 |
 
-In `core.py`, `G0`–`G4` also name the parts of the circuit that the revision
-changed, and the `Arch` fields are grouped under them: `G0` training (adjoint
-gradients and Adam), `G1` the entangler, `G2` the bond-type-conditioned
+In `core.py`, `G0`–`G4` also name parts of the circuit, and the `Arch` fields
+are grouped under them: `G0` training (adjoint gradients and Adam), `G1` the entangler, `G2` the bond-type-conditioned
 coupling, `G3` the encoding, `G4` the readout and evaluation. Labels that
 appear in comments but not in this table refer to earlier-stage analyses that
 are not part of this release.

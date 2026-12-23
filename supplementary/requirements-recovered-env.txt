@@ -1,0 +1,6 @@
+pennylane==0.45.1
+pennylane-lightning==0.45.0
+numpy==2.4.6
+scipy==1.17.1
+scikit-learn==1.9.0
+torch==2.13.0

@@ -4,6 +4,7 @@ pennylane-lightning==0.45.0
 numpy>=2.0
 scipy>=1.10
 scikit-learn>=1.3
+h5py>=3.8  # only needed to rebuild QM7-X caches from HDF5
 torch>=2.0
 matplotlib>=3.7
 # only needed to rebuild the .docx files
